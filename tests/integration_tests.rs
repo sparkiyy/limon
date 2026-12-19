@@ -586,3 +586,134 @@ fn test_limon_process_parallel_many_files() {
 
     let _ = fs::remove_dir_all(&temp_dir);
 }
+
+#[test]
+fn test_limon_process_relative_aliases_end_to_end() {
+    let temp_dir = std::env::temp_dir().join(format!(
+        "limon_test_relative_aliases_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&temp_dir);
+    fs::create_dir_all(temp_dir.join("src/client/features/menus/config")).unwrap();
+    fs::create_dir_all(temp_dir.join("src/client/features/ui/components")).unwrap();
+    fs::create_dir_all(temp_dir.join("src/client/features/combat/combatProvider")).unwrap();
+    fs::create_dir_all(temp_dir.join("src/client/features/audio")).unwrap();
+    fs::create_dir_all(temp_dir.join("src/server")).unwrap();
+
+    fs::write(
+        temp_dir.join("limon.toml"),
+        r#"
+[aliases]
+pkg = "@game/ReplicatedStorage/Packages"
+
+[relative_aliases]
+client = "src/client"
+
+[env]
+preserve_lines = true
+"#,
+    )
+    .unwrap();
+
+    fs::write(
+        temp_dir.join("src/client/features/ui/components/container.luau"),
+        "return {}\n",
+    )
+    .unwrap();
+    fs::write(
+        temp_dir.join("src/client/features/audio/soundProvider.luau"),
+        "return {}\n",
+    )
+    .unwrap();
+    fs::write(
+        temp_dir.join("src/client/features/combat/combatProvider/dash.luau"),
+        "return {}\n",
+    )
+    .unwrap();
+    fs::write(
+        temp_dir.join("src/client/features/menus/config/toggle.luau"),
+        r#"local container = require("@client/features/ui/components/container")
+local pkg = require('@pkg/Vide')
+return { container = container, pkg = pkg }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        temp_dir.join("src/client/features/combat/combatProvider/init.luau"),
+        r#"local dash = require("@client/features/combat/combatProvider/dash")
+local sound = require("@client/features/audio/soundProvider")
+return { dash = dash, sound = sound }
+"#,
+    )
+    .unwrap();
+
+    let output_dir = temp_dir.join("dist");
+    let status = Command::new(env!("CARGO_BIN_EXE_limon"))
+        .arg("process")
+        .arg(temp_dir.join("src"))
+        .arg("--config")
+        .arg(temp_dir.join("limon.toml"))
+        .arg("--output")
+        .arg(&output_dir)
+        .status()
+        .expect("failed running relative alias test");
+    assert!(status.success());
+
+    let toggle_out =
+        fs::read_to_string(output_dir.join("client/features/menus/config/toggle.luau")).unwrap();
+    assert!(toggle_out.contains(r#"require("../../ui/components/container")"#));
+    assert!(toggle_out.contains(r#"require('@game/ReplicatedStorage/Packages/Vide')"#));
+
+    let combat_out =
+        fs::read_to_string(output_dir.join("client/features/combat/combatProvider/init.luau"))
+            .unwrap();
+    assert!(combat_out.contains(r#"require("@self/dash")"#));
+    assert!(combat_out.contains(r#"require("../audio/soundProvider")"#));
+
+    // Now verify boundary rejection: server file using @client fails
+    fs::write(
+        temp_dir.join("src/server/bad.luau"),
+        "local bad = require(\"@client/features/audio/soundProvider\")\n",
+    )
+    .unwrap();
+    let bad_out = Command::new(env!("CARGO_BIN_EXE_limon"))
+        .arg("process")
+        .arg(temp_dir.join("src"))
+        .arg("--config")
+        .arg(temp_dir.join("limon.toml"))
+        .arg("--output")
+        .arg(&output_dir)
+        .output()
+        .expect("failed running boundary check test");
+    assert!(!bad_out.status.success());
+    let stderr = String::from_utf8_lossy(&bad_out.stderr);
+    assert!(stderr.contains("@client"));
+    assert!(stderr.contains("outside"));
+
+    // Verify collision between [aliases] and [relative_aliases] fails
+    fs::write(
+        temp_dir.join("limon.toml"),
+        r#"
+[aliases]
+client = "@game/StarterPlayer/StarterPlayerScripts"
+
+[relative_aliases]
+client = "src/client"
+"#,
+    )
+    .unwrap();
+    let collision_out = Command::new(env!("CARGO_BIN_EXE_limon"))
+        .arg("process")
+        .arg(temp_dir.join("src"))
+        .arg("--config")
+        .arg(temp_dir.join("limon.toml"))
+        .arg("--output")
+        .arg(&output_dir)
+        .output()
+        .expect("failed running collision test");
+    assert!(!collision_out.status.success());
+    let stderr_col = String::from_utf8_lossy(&collision_out.stderr);
+    assert!(stderr_col.contains("both [aliases] and [relative_aliases]"));
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}

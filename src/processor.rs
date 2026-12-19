@@ -146,7 +146,8 @@ pub fn process_single_file(
     let content = fs::read_to_string(file_path)
         .map_err(|e| format!("Could not read '{}': {}", file_path.display(), e))?;
 
-    let (transformed, modified) = match transform_luau_with_config(&content, config, resolved_env) {
+    let (transformed, modified) =
+        match transform_luau_with_config(&content, config, resolved_env, Some(file_path)) {
         Ok(res) => res,
         Err(TransformError::Parse(err)) => {
             let err_msg = err
@@ -169,6 +170,18 @@ pub fn process_single_file(
                 .join(", ");
             return Err(format!(
                 "Unresolved require alias(es) in '{}': {}",
+                file_path.display(),
+                formatted
+            ));
+        }
+        Err(TransformError::RelativeAliasErrors(errors)) => {
+            let formatted = errors
+                .iter()
+                .map(|(alias, line, msg)| format!("@{} (line {}): {}", alias, line, msg))
+                .collect::<Vec<_>>()
+                .join("; ");
+            return Err(format!(
+                "Relative require alias error(s) in '{}': {}",
                 file_path.display(),
                 formatted
             ));

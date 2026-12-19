@@ -103,7 +103,11 @@ pub struct LimonConfig {
     pub strict: bool,
     #[serde(default)]
     pub aliases: HashMap<String, String>,
+    #[serde(default)]
+    pub relative_aliases: HashMap<String, String>,
     pub env: Option<EnvConfig>,
+    #[serde(skip)]
+    pub config_dir: Option<PathBuf>,
 }
 
 impl LimonConfig {
@@ -112,14 +116,51 @@ impl LimonConfig {
         self.env.as_ref().filter(|e| e.enabled)
     }
 
+    /// Validates `[env]`, `[aliases]`, and `[relative_aliases]` consistency.
+    pub fn validate(&self) -> Result<(), String> {
+        if let Some(ref env) = self.env {
+            env.validate()?;
+        }
+
+        for (name, path) in &self.relative_aliases {
+            if name.is_empty() {
+                return Err("Empty alias name in [relative_aliases] is not allowed.".to_string());
+            }
+            if path.trim().is_empty() {
+                return Err(format!(
+                    "Empty path for relative alias '@{}' in [relative_aliases] is not allowed.",
+                    name
+                ));
+            }
+            if name == "game" || name == "self" {
+                return Err(format!(
+                    "Reserved alias '@{}' cannot be defined in [relative_aliases].",
+                    name
+                ));
+            }
+            if self.aliases.contains_key(name) {
+                return Err(format!(
+                    "Alias '{}' is defined in both [aliases] and [relative_aliases].",
+                    name
+                ));
+            }
+        }
+
+        Ok(())
+    }
+
     pub fn load_from_file(path: &Path) -> Result<Self, String> {
         let content = fs::read_to_string(path)
             .map_err(|e| format!("Could not read '{}': {}", path.display(), e))?;
-        let config: Self = toml::from_str(&content)
+        let mut config: Self = toml::from_str(&content)
             .map_err(|e| format!("Error parsing TOML in '{}': {}", path.display(), e))?;
-        if let Some(ref env) = config.env {
-            env.validate()?;
-        }
+        config.validate()?;
+        let base_dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."));
+        config.config_dir = Some(base_dir);
         Ok(config)
     }
 
