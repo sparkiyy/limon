@@ -130,7 +130,7 @@ dependencies = [
 
 [[package]]
 name = "limon"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "full_moon",
  "serde",
