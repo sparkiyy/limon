@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/sparkiyy/limon/master/limon.schema.json",
+  "title": "limon configuration",
+  "description": "Configuration schema for limon.toml (Luau require alias expander & static env preprocessor).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "output": {
+      "type": "string",
+      "description": "Output directory for processed files (can be overridden by -o / --output)."
+    },
+    "clean": {
+      "type": "boolean",
+      "default": false,
+      "description": "Remove orphaned files in the output directory."
+    },
+    "strict": {
+      "type": "boolean",
+      "default": false,
+      "description": "Fail on unresolved require aliases (ignoring built-in @game and @self)."
+    },
+    "aliases": {
+      "type": "object",
+      "description": "Static require aliases expanded to literal paths (e.g. pkg = \"@game/ReplicatedStorage/Packages\").",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "relative_aliases": {
+      "type": "object",
+      "description": "Filesystem-rooted require aliases rewritten to relative Luau paths (./, ../, or @self/) to preserve ModuleScript identity (e.g. client = \"src/client\").",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "propertyNames": {
+        "minLength": 1,
+        "not": {
+          "enum": ["game", "self"]
+        }
+      }
+    },
+    "env": {
+      "type": "object",
+      "description": "Static environment variable injection and dead-code elimination settings.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable or disable environment variable injection."
+        },
+        "cast": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically cast env strings (\"true\"/\"false\" -> bool, \"nil\" -> nil, finite numbers -> number, else string)."
+        },
+        "dead_code_elimination": {
+          "type": "boolean",
+          "default": true,
+          "description": "Statically analyze expressions containing injected env vars and prune dead branches."
+        },
+        "dead_code": {
+          "type": "boolean",
+          "default": true,
+          "description": "Alias for dead_code_elimination."
+        },
+        "prune_branches": {
+          "type": "boolean",
+          "default": true,
+          "description": "Alias for dead_code_elimination."
+        },
+        "preserve_lines": {
+          "type": "boolean",
+          "default": true,
+          "description": "Preserve original line numbers with blank lines when removing dead code."
+        },
+        "types": {
+          "type": "object",
+          "description": "Per-variable casting type overrides.",
+          "additionalProperties": {
+            "type": "string",
+            "enum": ["auto", "string", "bool", "boolean", "number"]
+          }
+        },
+        "defaults": {
+          "type": "object",
+          "description": "Fallback values used when an environment variable is unset.",
+          "additionalProperties": {
+            "type": ["string", "boolean", "number"]
+          }
+        },
+        "required": {
+          "type": "array",
+          "description": "Environment variables that must be present in the OS environment.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}
